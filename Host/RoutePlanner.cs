@@ -4,7 +4,7 @@ using System.Net.Sockets;
 internal sealed record Adapter(string Id, string Name, string Kind, bool Connected,
     string[] Addresses, string[] Gateways, string[] Dns);
 internal sealed record Profile(string? LanId, string? WifiId, string? Gateway,
-    string[]? InternalPrefixes, string[]? DnsServers, string? Domain = null);
+    string[]? InternalPrefixes, string[]? DnsServers, string? Domain = null, string? InternetDns = null);
 internal sealed record RouteCandidate(string Destination, string Adapter, string NextHop, string Purpose);
 
 internal static class RoutePlanner
@@ -46,6 +46,12 @@ internal static class RoutePlanner
             Add(new IPNetwork(Address(server), 32), "Internal DNS");
         if (candidates.Count == 1)
             throw new ArgumentException("Enter at least one internal destination or DNS server.");
+        if (!string.IsNullOrWhiteSpace(profile.InternetDns))
+        {
+            IPAddress resolver = Address(profile.InternetDns);
+            if (lanNetworks.Any(n => n.Contains(resolver)) || candidates.Skip(1).Any(r => IPNetwork.Parse(r.Destination).Contains(resolver)))
+                throw new ArgumentException("Internet DNS overlaps LAN. Select a different DNS server.");
+        }
         return candidates.DistinctBy(candidate => candidate.Destination).ToArray();
 
         void Add(IPNetwork network, string purpose)
@@ -110,4 +116,5 @@ internal static class RoutePlanner
         return new IPNetwork(new IPAddress(bytes), bits);
     }
 }
+
 

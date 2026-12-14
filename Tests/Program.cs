@@ -26,7 +26,10 @@ Require(RoutePlanner.DetectGateways(lan with
 {
     Gateways = ["10.20.0.1", "10.20.0.1", "10.20.0.25", "10.30.0.1", "fe80::1"]
 }).SequenceEqual(new[] { "10.20.0.1" }), "Only unique on-link IPv4 gateways should be offered.");
-Console.WriteLine("17 route planner checks passed.");
+Reject(profile with { InternetDns = "10.30.0.5" }, [lan, wifi], "overlaps");
+Reject(profile with { InternetDns = "10.20.0.53" }, [lan, wifi], "overlaps");
+Require(RoutePlanner.Build(profile with { InternetDns = "192.168.100.1" }, [lan, wifi]).Length == plan.Length, "Internet DNS must stay off LAN.");
+Console.WriteLine("20 route planner checks passed.");
 
 static void Require(bool condition, string message)
 {
@@ -46,3 +49,4 @@ static void Reject(Profile profile, Adapter[] adapters, string expected)
 
     throw new InvalidOperationException($"Expected a validation error containing '{expected}'.");
 }
+

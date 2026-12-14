@@ -4,11 +4,12 @@ using System.Net.Sockets;
 
 Directory.SetCurrentDirectory(AppContext.BaseDirectory);
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 57143));
+builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
 WebApplication app = builder.Build();
 app.Use(async (context, next) =>
 {
-    if (context.Request.Host.Value != "127.0.0.1:57143" || (context.Request.Method == "POST" && (context.Request.Headers.Origin.ToString() != "http://127.0.0.1:57143" || !context.Request.HasJsonContentType())))
+    string host = $"127.0.0.1:{context.Connection.LocalPort}";
+    if (context.Request.Host.Value != host || (context.Request.Method == "POST" && (context.Request.Headers.Origin.ToString() != "http://" + host || !context.Request.HasJsonContentType())))
     {
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
         return;
@@ -32,10 +33,11 @@ app.MapPost("/api/preview", (Profile input) =>
         return Results.BadRequest(new { error = exception.Message });
     }
 });
+app.MapPost("/api/check", InternetCheck.Run);
 app.MapPost("/api/apply", (Profile input) => Changes.Run(input));
 app.MapPost("/api/undo", () => Changes.Run(null));
 if (!args.Contains("--test"))
-    app.Lifetime.ApplicationStarted.Register(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:57143/"){UseShellExecute=true}));
+    app.Lifetime.ApplicationStarted.Register(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(app.Urls.Single()){UseShellExecute=true}));
 app.Run();
 
 internal static class NetworkSnapshot
@@ -58,4 +60,5 @@ internal static class NetworkSnapshot
             return snapshot with { Gateways = RoutePlanner.DetectGateways(snapshot) };
         }).ToArray();
 }
+
 

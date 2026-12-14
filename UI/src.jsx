@@ -41,7 +41,7 @@ function AdapterCard({ title, kind, adapters, value, onChange }) {
 
 function App() {
   const [adapters, setAdapters] = useState([]);
-  const [profile, setProfile] = useState({ lanId: '', wifiId: '', gateway: '', prefixes: '', dns: '', domain: 'abfaisfahan.com' });
+  const [profile, setProfile] = useState({ lanId: '', wifiId: '', gateway: '', prefixes: '', dns: '', internetDns: '', domain: 'abfaisfahan.com' });
   const [routes, setRoutes] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -68,17 +68,26 @@ function App() {
 
   useEffect(() => { refresh(); }, []);
 
-  function update(key, value) { setMessage("");
+  function update(key, value) { setMessage("");setCheck(null);
     setRoutes([]);
     setError('');
     setProfile(current => ({
-      ...current, [key]: value, ...(key === 'lanId' && { gateway: '' })
+      ...current, [key]: value, ...(key==="wifiId" && {internetDns:adapters.find(a=>a.id===value)?.dns?.find(d=>/^\d+\.\d+\.\d+\.\d+$/.test(d))||""}), ...(key === 'lanId' && { gateway: '' })
     }));
   }
 
   const [message,setMessage]=useState('');
+  const [check,setCheck]=useState(null);
+  async function testGoogle(){
+    setBusy(true);setCheck(null);
+    try{
+      const response=await fetch('/api/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wifiId:profile.wifiId})});
+      if(!response.ok) throw Error('Check failed');
+      setCheck(await response.json());
+    }catch(e){setCheck({error:e.message,stage:'Local API'})}finally{setBusy(false)}
+  }
   async function change(action){
-    if(!window.confirm(action==='apply'?'مسیرهای نمایش‌داده‌شده و DNS دامنه برای کل ویندوز ثبت شوند؟ تنظیمات پس از راه‌اندازی مجدد باقی می‌مانند.':'تنظیمات ثبت‌شده توسط DualNet حذف شوند؟')) return;
+    if(!window.confirm(action==='apply'?'اولویت وای‌فای، DNS اینترنت در صورت ورود، مسیرهای نمایش‌داده‌شده و DNS دامنه برای کل ویندوز ثبت شوند؟ تنظیمات پس از راه‌اندازی مجدد باقی می‌مانند.':'تنظیمات ثبت‌شده توسط DualNet حذف شوند؟')) return;
     setBusy(true);setError('');setMessage('');
     const split=v=>v.split(/[\s,]+/).filter(Boolean);
     try{
@@ -86,7 +95,9 @@ function App() {
         body:JSON.stringify({...profile,internalPrefixes:split(profile.prefixes),dnsServers:split(profile.dns)})});
       const result=await response.json();
       if(!response.ok) throw Error(result.error||'Operation failed');
-      setRoutes([]);setMessage(action==='apply'?'مسیرهای داخلی و سیاست DNS در ویندوز ثبت شدند.':'تنظیمات DualNet حذف شدند.');
+      if(action==="apply") await testGoogle(); else setCheck(null);
+      if(result.otherDefault){setRoutes([]);setError("مسیرهای داخلی ثبت شدند اما شبکهٔ دیگری مانند تونل VPN اولویت برابر یا بالاتر از وای‌فای دارد. مسیر اینترنت را بررسی کن.");return}
+      setRoutes([]);setMessage(action==='apply'?'مسیرهای داخلی ثبت شدند و وای‌فای برای اینترنت IPv4 نسبت به LAN اولویت دارد.':'تنظیمات DualNet حذف شدند.');
     }catch(e){setError(e.message)}finally{setBusy(false)}
   }
   async function preview(event) {
@@ -101,7 +112,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           lanId: profile.lanId, wifiId: profile.wifiId, gateway: profile.gateway.trim(),
-          internalPrefixes: split(profile.prefixes), dnsServers: split(profile.dns)
+          internetDns:profile.internetDns, internalPrefixes: split(profile.prefixes), dnsServers: split(profile.dns)
         })
       });
       const result = await response.json();
@@ -121,7 +132,7 @@ function App() {
           <Box aria-hidden="true" sx={{ bgcolor: '#563483', borderRadius: 1, px: 1.4, py: .6 }}>
             <Typography fontSize={24}>⑂</Typography>
           </Box>
-          <Typography component="h1" variant="h4" fontWeight={700}>DualNet</Typography>
+          <Typography component="h1" variant="h4" fontWeight={700}>DualNet 0.2.2</Typography>
           <Box sx={{ flex: 1 }} />
           <Button onClick={refresh} disabled={busy}>Refresh</Button>
         </Stack>
@@ -134,7 +145,7 @@ function App() {
             <li>در Internal IPv4 prefixes همهٔ بازه‌های سرورهای سازمان را با کاما جدا کن. برای یک سرور مثلاً <bdi>172.17.7.42/32</bdi> بنویس. پورت لازم نیست. در Internal DNS فقط IP سرور DNS سازمان را وارد کن. مقادیر واقعی را از مسئول شبکه بگیر.</li>
             <li>Preview routes را بزن، مسیرها را بررسی کن و با «اعمال در ویندوز» و تأیید مدیر ثبت کن. برای تغییر یا حذف، ابتدا «بازگردانی» را بزن.</li>
           </ol>
-          دامنه تعیین می‌کند ویندوز از کدام DNS بپرسد. فقط IPهای داخل بازه‌های ثبت‌شده از LAN هدایت می‌شوند، حتی اگر سایت دیگری هم از آن IP استفاده کند. IPv6، پروکسی و DNS اختصاصی مرورگر ممکن است مسیر دیگری داشته باشند.
+          برای اینترنت، وای‌فای نسبت به LAN اولویت می‌گیرد. تونل فعال ممکن است همچنان مسیر اصلی باشد. دامنه تعیین می‌کند ویندوز از کدام DNS بپرسد. فقط IPهای داخل بازه‌های ثبت‌شده از LAN هدایت می‌شوند، حتی اگر سایت دیگری هم از آن IP استفاده کند. IPv6، پروکسی و DNS اختصاصی مرورگر ممکن است مسیر دیگری داشته باشند.
         </Paper>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <AdapterCard title="Office LAN" kind="lan" adapters={adapters}
@@ -165,12 +176,21 @@ function App() {
             value={profile.prefixes} onChange={event => update('prefixes', event.target.value)} />
           <TextField label="Internal DNS IPv4 addresses" placeholder="10.30.0.53" size="small"
             value={profile.dns} onChange={event => update('dns', event.target.value)} />
+          <TextField label="Internet DNS (Wi-Fi IPv4)" size="small" value={profile.internetDns}
+            helperText="برای دامنه‌های عمومی از این DNS استفاده می‌شود. برای حفظ DNS فعلی ویندوز، خالی بگذار. پس از تغییر هات‌اسپات بازگردانی و دوباره اعمال کن."
+            onChange={e=>update('internetDns',e.target.value)}/>
+          <Button variant="outlined" disabled={busy||!profile.wifiId} onClick={testGoogle}>تست اتصال به google.com</Button>
+          {check && <Alert severity={check.ok?'success':'warning'} dir="rtl">
+            {check.error ? <span>خطای اتصال در مرحلهٔ <bdi>{check.stage}</bdi> — <bdi>{check.error}</bdi></span> :
+            <span>{check.wifi?'اتصال از وای‌فای انتخابی':'مسیر وای‌فای انتخابی تأیید نشد'} · <bdi>{check.adapter||'Unknown'} | HTTP {check.status}</bdi></span>}
+            {check.local && <div dir="ltr">{check.local} → {check.remote}:443</div>}
+          </Alert>}
         </Stack>
         {message && <Alert severity="success">{message}</Alert>}
         {error && <Alert severity="error">{error}</Alert>}
 
         <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-          <Typography color="text.secondary" variant="body2">IPv4 · LAN only</Typography>
+          <Typography color="text.secondary" variant="body2">IPv4 · Wi-Fi + LAN</Typography>
           <Button variant="contained" type="submit" disabled={busy || !profile.lanId || !profile.wifiId}>
             Preview routes
           </Button>
@@ -182,8 +202,8 @@ function App() {
         </Stack>
         {routes.length > 0 && (
           <Paper variant="outlined" aria-live="polite" sx={{ p: 2.5 }}>
-            <Typography variant="h6" gutterBottom>LAN IPv4 · {profile.domain}</Typography>
-            {routes.slice(1).map(route => (
+            <Typography variant="h6" gutterBottom>Wi-Fi + LAN IPv4 · {profile.domain}</Typography>
+            {routes.map(route => (
               <Box key={route.destination} sx={{ py: 0.75 }}>
                 <Typography fontWeight={600}>{route.destination} · {route.adapter}</Typography>
                 <Typography variant="body2" color="text.secondary">{route.purpose} · {route.nextHop}</Typography>
@@ -199,3 +219,5 @@ function App() {
 createRoot(document.getElementById('root')).render(
   <ThemeProvider theme={theme}><CssBaseline /><App /></ThemeProvider>
 );
+
+

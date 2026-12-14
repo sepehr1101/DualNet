@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -22,7 +22,7 @@ internal static class Changes
                 if(plan.Skip(1).Any(r=>System.Net.IPNetwork.Parse(r.Destination).PrefixLength < 8))
                     throw new ArgumentException("Use specific internal prefixes (/8 or narrower).");
                 request=Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new {
-                    id=profile.LanId, domain, dns=profile.DnsServers,
+                    internetDns=profile.InternetDns, id=profile.LanId, wifiId=profile.WifiId, wifiGateway=plan[0].NextHop, domain, dns=profile.DnsServers,
                     routes=plan.Skip(1).Select(r=>new {destination=r.Destination,nextHop=r.NextHop=="On-link"?"0.0.0.0":r.NextHop})
                 }));
             }
@@ -33,6 +33,7 @@ internal static class Changes
                 info.ArgumentList.Add(item);
             using Process process=Process.Start(info)!;
             await process.WaitForExitAsync();
+            if(process.ExitCode==22) return Results.Ok(new {ok=true, otherDefault=true});
             if(process.ExitCode!=0)
             {
                 string error=Path.Combine(root,"last-error.txt");
@@ -44,3 +45,5 @@ internal static class Changes
         finally{Gate.Release();}
     }
 }
+
+
