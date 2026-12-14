@@ -15,7 +15,18 @@ Reject(profile with { Gateway = "10.20.0.25" }, [lan, wifi], "on-link LAN gatewa
 Reject(profile, [lan, wifi with { Connected = false }], "connected wifi");
 Reject(profile, [lan, wifi with { Addresses = ["10.20.0.230/25"] }], "overlapping subnets");
 Reject(profile, [lan, wifi with { Gateways = [] }], "IPv4 gateway");
-Console.WriteLine("12 route planner checks passed.");
+Require(RoutePlanner.Build(profile with { Gateway = null }, [lan, wifi])[1].NextHop == "10.20.0.1",
+    "A unique detected LAN gateway should be used automatically.");
+Adapter multiple = lan with { Gateways = ["10.20.0.1", "10.20.0.2"] };
+Reject(profile with { Gateway = null }, [multiple, wifi], "Multiple IPv4 gateways");
+Require(RoutePlanner.Build(profile with { Gateway = "10.20.0.2" }, [multiple, wifi])[1].NextHop == "10.20.0.2",
+    "An explicit gateway selection should be respected.");
+Reject(profile with { Gateway = null }, [lan with { Gateways = [] }, wifi], "No IPv4 gateway detected");
+Require(RoutePlanner.DetectGateways(lan with
+{
+    Gateways = ["10.20.0.1", "10.20.0.1", "10.20.0.25", "10.30.0.1", "fe80::1"]
+}).SequenceEqual(new[] { "10.20.0.1" }), "Only unique on-link IPv4 gateways should be offered.");
+Console.WriteLine("17 route planner checks passed.");
 
 static void Require(bool condition, string message)
 {

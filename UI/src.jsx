@@ -41,10 +41,13 @@ function AdapterCard({ title, kind, adapters, value, onChange }) {
 
 function App() {
   const [adapters, setAdapters] = useState([]);
-  const [profile, setProfile] = useState({ lanId: '', wifiId: '', gateway: '', prefixes: '', dns: '' });
+  const [profile, setProfile] = useState({ lanId: '', wifiId: '', gateway: '', prefixes: '', dns: '', domain: 'abfaisfahan.com' });
   const [routes, setRoutes] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const lan = adapters.find(adapter => adapter.id === profile.lanId);
+  const gateways = lan?.gateways ?? [];
+  const automaticGateway = gateways.length === 1 ? gateways[0] : '';
 
   async function refresh() {
     setBusy(true);
@@ -53,7 +56,9 @@ function App() {
     try {
       const response = await fetch('/api/adapters');
       if (!response.ok) throw new Error('Unable to read Windows network adapters.');
-      setAdapters(await response.json());
+      const snapshot = await response.json();
+      setAdapters(snapshot);
+      setProfile(current => ({ ...current, gateway: '' }));
     } catch (problem) {
       setError(problem.message);
     } finally {
@@ -63,12 +68,27 @@ function App() {
 
   useEffect(() => { refresh(); }, []);
 
-  function update(key, value) {
+  function update(key, value) { setMessage("");
     setRoutes([]);
     setError('');
-    setProfile(current => ({ ...current, [key]: value }));
+    setProfile(current => ({
+      ...current, [key]: value, ...(key === 'lanId' && { gateway: '' })
+    }));
   }
 
+  const [message,setMessage]=useState('');
+  async function change(action){
+    if(!window.confirm(action==='apply'?'مسیرهای نمایش‌داده‌شده و DNS دامنه برای کل ویندوز ثبت شوند؟ تنظیمات پس از راه‌اندازی مجدد باقی می‌مانند.':'تنظیمات ثبت‌شده توسط DualNet حذف شوند؟')) return;
+    setBusy(true);setError('');setMessage('');
+    const split=v=>v.split(/[\s,]+/).filter(Boolean);
+    try{
+      const response=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...profile,internalPrefixes:split(profile.prefixes),dnsServers:split(profile.dns)})});
+      const result=await response.json();
+      if(!response.ok) throw Error(result.error||'Operation failed');
+      setRoutes([]);setMessage(action==='apply'?'مسیرهای داخلی و سیاست DNS در ویندوز ثبت شدند.':'تنظیمات DualNet حذف شدند.');
+    }catch(e){setError(e.message)}finally{setBusy(false)}
+  }
   async function preview(event) {
     event.preventDefault();
     setBusy(true);
@@ -96,7 +116,7 @@ function App() {
 
   return (
     <Box component="main" sx={{ maxWidth: 670, mx: 'auto', px: 3, py: 5 }}>
-      <Stack component="form" onSubmit={preview} spacing={3}>
+      <Stack sx={{pointerEvents:busy?"none":"auto"}} component="form" onSubmit={preview} spacing={3}>
         <Stack direction="row" spacing={1.5} alignItems="center">
           <Box aria-hidden="true" sx={{ bgcolor: '#563483', borderRadius: 1, px: 1.4, py: .6 }}>
             <Typography fontSize={24}>⑂</Typography>
@@ -106,6 +126,16 @@ function App() {
           <Button onClick={refresh} disabled={busy}>Refresh</Button>
         </Stack>
 
+        <Paper component="details" variant="outlined" dir="rtl" lang="fa" sx={{p:2,lineHeight:2,fontSize:14}}>
+          <summary style={{cursor:'pointer',color:'#d2b6ff'}}>راهنمای سریع | دسترسی به abfaisfahan.com از LAN</summary>
+          <ol style={{paddingInlineStart:22}}>
+            <li>کابل شبکه و وای‌فای را وصل کن. در Office LAN کارت شبکهٔ سازمان و در Wi-Fi کارت بی‌سیم را انتخاب کن. دروازهٔ LAN معمولاً خودکار پیدا می‌شود.</li>
+            <li>دامنه را بدون https و ستاره بنویس. برای خود دامنه و همهٔ زیردامنه‌ها مثل <bdi>moshtarakin.abfaisfahan.com</bdi> همان <bdi>abfaisfahan.com</bdi> کافی است.</li>
+            <li>در Internal IPv4 prefixes همهٔ بازه‌های سرورهای سازمان را با کاما جدا کن. برای یک سرور مثلاً <bdi>172.17.7.42/32</bdi> بنویس. پورت لازم نیست. در Internal DNS فقط IP سرور DNS سازمان را وارد کن. مقادیر واقعی را از مسئول شبکه بگیر.</li>
+            <li>Preview routes را بزن، مسیرها را بررسی کن و با «اعمال در ویندوز» و تأیید مدیر ثبت کن. برای تغییر یا حذف، ابتدا «بازگردانی» را بزن.</li>
+          </ol>
+          دامنه تعیین می‌کند ویندوز از کدام DNS بپرسد. فقط IPهای داخل بازه‌های ثبت‌شده از LAN هدایت می‌شوند، حتی اگر سایت دیگری هم از آن IP استفاده کند. IPv6، پروکسی و DNS اختصاصی مرورگر ممکن است مسیر دیگری داشته باشند.
+        </Paper>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <AdapterCard title="Office LAN" kind="lan" adapters={adapters}
             value={profile.lanId} onChange={value => update('lanId', value)} />
@@ -114,26 +144,46 @@ function App() {
         </Stack>
 
         <Stack spacing={2}>
-          <TextField label="LAN gateway" placeholder="10.20.0.1" size="small" required
-            value={profile.gateway} onChange={event => update('gateway', event.target.value)} />
+          {gateways.length > 1 ? (
+            <TextField select label="LAN gateway" size="small" required
+              helperText="Windows found multiple IPv4 gateways for this adapter."
+              value={profile.gateway} onChange={event => update('gateway', event.target.value)}>
+              <MenuItem value="" disabled>Select a gateway</MenuItem>
+              {gateways.map(gateway => <MenuItem key={gateway} value={gateway}>{gateway}</MenuItem>)}
+            </TextField>
+          ) : (
+            <TextField label="LAN gateway" size="small" disabled={!lan}
+              required={Boolean(lan) && !automaticGateway}
+              slotProps={{ input: { readOnly: Boolean(automaticGateway) } }}
+              helperText={automaticGateway ? 'Detected from Windows' :
+                lan ? 'No IPv4 gateway detected. Enter it manually.' : 'Select the Office LAN adapter.'}
+              value={automaticGateway || profile.gateway}
+              onChange={event => update('gateway', event.target.value)} />
+          )}
+          <TextField label="Internal domain" size="small" required value={profile.domain} onChange={e=>update('domain',e.target.value)}/>
           <TextField label="Internal IPv4 prefixes" placeholder="10.30.0.0/16, 10.40.1.8/32" size="small"
             value={profile.prefixes} onChange={event => update('prefixes', event.target.value)} />
           <TextField label="Internal DNS IPv4 addresses" placeholder="10.30.0.53" size="small"
             value={profile.dns} onChange={event => update('dns', event.target.value)} />
         </Stack>
+        {message && <Alert severity="success">{message}</Alert>}
         {error && <Alert severity="error">{error}</Alert>}
 
         <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-          <Typography color="text.secondary" variant="body2">Read-only preview</Typography>
+          <Typography color="text.secondary" variant="body2">IPv4 · LAN only</Typography>
           <Button variant="contained" type="submit" disabled={busy || !profile.lanId || !profile.wifiId}>
             Preview routes
           </Button>
         </Stack>
 
+        <Stack direction="row" justifyContent="space-between">
+          <Button disabled={busy} color="warning" onClick={()=>change('undo')}>بازگردانی</Button>
+          <Button disabled={busy||!routes.length||!profile.dns.trim()||!profile.prefixes.trim()} variant="contained" onClick={()=>change('apply')}>اعمال در ویندوز</Button>
+        </Stack>
         {routes.length > 0 && (
           <Paper variant="outlined" aria-live="polite" sx={{ p: 2.5 }}>
-            <Typography variant="h6" gutterBottom>Proposed IPv4 routes</Typography>
-            {routes.map(route => (
+            <Typography variant="h6" gutterBottom>LAN IPv4 · {profile.domain}</Typography>
+            {routes.slice(1).map(route => (
               <Box key={route.destination} sx={{ py: 0.75 }}>
                 <Typography fontWeight={600}>{route.destination} · {route.adapter}</Typography>
                 <Typography variant="body2" color="text.secondary">{route.purpose} · {route.nextHop}</Typography>

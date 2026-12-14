@@ -4,4 +4,24 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup><None Update="Network.ps1" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup>
+    <Content Remove="wwwroot/**/*" />
+    <None Include="../UI/src.jsx;../UI/index.html;../UI/package*.json" Link="UI/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="BuildUI" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="../UI/src.jsx;../UI/index.html;../UI/package.json;../UI/package-lock.json" Outputs="wwwroot/index.html">
+    <Exec WorkingDirectory="../UI" Command="npm.cmd ci --no-audit --no-fund" Condition="!Exists('../UI/node_modules/vite/bin/vite.js')" />
+    <Exec WorkingDirectory="../UI" Command="npm.cmd run build" />
+  </Target>
+  <Target Name="CopyUI" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup><UiFile Include="wwwroot/**/*" /></ItemGroup>
+    <Copy SourceFiles="@(UiFile)" DestinationFolder="$(TargetDir)wwwroot/%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishUI" AfterTargets="Publish">
+    <ItemGroup><PublishFile Include="wwwroot/**/*" /></ItemGroup>
+    <Copy SourceFiles="@(PublishFile)" DestinationFolder="$(PublishDir)wwwroot/%(RecursiveDir)" />
+  </Target>
 </Project>
+
+

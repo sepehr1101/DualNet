@@ -2,3 +2,7 @@ bin/
 obj/
 node_modules/
 Host/wwwroot/
+
+.vs/
+releases/
+*.user

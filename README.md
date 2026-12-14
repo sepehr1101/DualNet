@@ -1,29 +1,11 @@
 # DualNet
 
-Initial read-only Windows prototype. The React UI uses Material UI and the
-.NET 10 prototype host serves it on loopback. The prototype reads adapter
-configuration and lists proposed IPv4 destinations; it does not inspect the
-effective route table or change routing, DNS, proxies, or network policy.
+Open DualNet.sln in Visual Studio with .NET 10 SDK and ASP.NET workload.
+Install Node.js 22 with npm. Select DualNet.Host as startup project and press F5.
+The first build restores UI dependencies if missing. The browser opens at http://127.0.0.1:57143/.
+Use Preview for development. Apply requests elevation and changes Windows networking.
 
-## Run
-
-From this directory, with .NET 10 and Node.js installed:
-
-```powershell
-Push-Location UI
-npm install
-npm run build
-Pop-Location
-dotnet run --project Host
-```
-
-Open http://127.0.0.1:57143. Select the LAN and Wi-Fi adapters, then enter
-the approved on-link LAN gateway and the internal IPv4 prefixes and DNS
-server addresses to preview. Values are entered per environment.
-
-Run planner checks with `dotnet run --project Tests`.
-
-The next integration stage is a Windows desktop WebView2 host with a tray
-icon, effective route and NRPT verification, and authorized apply and
-recovery. The Internet row in the preview records the expected interface
-and gateway. It does not assert which interface Windows currently selects.
+Run the console checks with dotnet run --project Tests or start DualNet.Tests in Visual Studio.
+Run .\pack.ps1 -Version 0.2.1 to build the next self-contained Windows x64 installer.
+Local releases are under releases/<version> and excluded from Git. Existing versions are preserved.
+The original 0.2.0 source archive predates Visual Studio integration.

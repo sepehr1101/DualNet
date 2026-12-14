@@ -4,7 +4,7 @@ using System.Net.Sockets;
 internal sealed record Adapter(string Id, string Name, string Kind, bool Connected,
     string[] Addresses, string[] Gateways, string[] Dns);
 internal sealed record Profile(string? LanId, string? WifiId, string? Gateway,
-    string[]? InternalPrefixes, string[]? DnsServers);
+    string[]? InternalPrefixes, string[]? DnsServers, string? Domain = null);
 internal sealed record RouteCandidate(string Destination, string Adapter, string NextHop, string Purpose);
 
 internal static class RoutePlanner
@@ -20,15 +20,22 @@ internal static class RoutePlanner
         if (lanNetworks.Any(left => wifiNetworks.Any(right => Overlaps(left, right))))
             throw new ArgumentException("LAN and Wi-Fi addresses are on overlapping subnets.");
 
-        IPAddress gateway = Address(profile.Gateway);
-        if (!lanNetworks.Any(network => network.Contains(gateway)) ||
-            lan.Addresses.Any(address => address.Split('/')[0] == gateway.ToString()))
+        string? gatewayInput = profile.Gateway;
+        if (string.IsNullOrWhiteSpace(gatewayInput))
+        {
+            string[] detected = DetectGateways(lan);
+            gatewayInput = detected.Length switch
+            {
+                1 => detected[0],
+                0 => throw new ArgumentException("No IPv4 gateway detected on the LAN adapter. Enter one manually."),
+                _ => throw new ArgumentException("Multiple IPv4 gateways detected on the LAN adapter. Select one.")
+            };
+        }
+        IPAddress gateway = Address(gatewayInput);
+        if (!IsOnLinkGateway(lan, lanNetworks, gateway))
             throw new ArgumentException("Enter an on-link LAN gateway distinct from the adapter address.");
 
-        string[] wifiGateways = wifi.Gateways.Where(value =>
-            IPAddress.TryParse(value, out IPAddress? address) &&
-            address.AddressFamily == AddressFamily.InterNetwork &&
-            !address.Equals(IPAddress.Any) && wifiNetworks.Any(network => network.Contains(address))).ToArray();
+        string[] wifiGateways = DetectGateways(wifi);
         if (wifiGateways.Length != 1)
             throw new ArgumentException("Wi-Fi needs exactly one detected on-link IPv4 gateway.");
 
@@ -51,6 +58,19 @@ internal static class RoutePlanner
                 onLink ? "On-link" : gateway.ToString(), purpose));
         }
     }
+
+    public static string[] DetectGateways(Adapter adapter)
+    {
+        IPNetwork[] networks = adapter.Addresses.Select(ConnectedNetwork).ToArray();
+        return adapter.Gateways.Where(value => IPAddress.TryParse(value, out IPAddress? address) &&
+            IsOnLinkGateway(adapter, networks, address)).Distinct().ToArray();
+    }
+
+    private static bool IsOnLinkGateway(Adapter adapter, IPNetwork[] networks, IPAddress address) =>
+        address.AddressFamily == AddressFamily.InterNetwork &&
+        !address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(address) && address.GetAddressBytes()[0] < 224 &&
+        networks.Any(network => network.Contains(address)) &&
+        !adapter.Addresses.Any(value => value.Split('/')[0] == address.ToString());
 
     private static bool Overlaps(IPNetwork left, IPNetwork right) =>
         left.Contains(right.BaseAddress) || right.Contains(left.BaseAddress);
@@ -90,3 +110,4 @@ internal static class RoutePlanner
         return new IPNetwork(new IPAddress(bytes), bits);
     }
 }
+
